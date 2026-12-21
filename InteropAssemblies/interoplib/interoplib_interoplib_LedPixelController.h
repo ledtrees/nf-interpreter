@@ -64,6 +64,8 @@ namespace interoplib
 
             static void NativeSetOutputCorrection( uint16_t param0, uint8_t param1, uint16_t param2, uint16_t param3, uint16_t param4, int16_t param5, HRESULT &hr );
 
+            static void NativeSetFrameRepeat( uint8_t param0, HRESULT &hr );
+
         };
     }
 }

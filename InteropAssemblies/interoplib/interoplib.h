@@ -74,6 +74,7 @@ struct Library_interoplib_interoplib_LedPixelController
     NANOCLR_NATIVE_DECLARE(NativeSetColorLutEnabled___STATIC__VOID__BOOLEAN);
     NANOCLR_NATIVE_DECLARE(NativeGetComposeStats___STATIC__I4);
     NANOCLR_NATIVE_DECLARE(NativeSetOutputCorrection___STATIC__VOID__U2__U1__U2__U2__U2__I2);
+    NANOCLR_NATIVE_DECLARE(NativeSetFrameRepeat___STATIC__VOID__U1);
 
     //--//
 };

@@ -124,6 +124,11 @@ void LedPixelController::NativeSetPowerLimit( uint8_t percent, HRESULT &hr )
     hr = ToHResult(lt_led_set_power_limit(percent));
 }
 
+void LedPixelController::NativeSetFrameRepeat( uint8_t copies, HRESULT &hr )
+{
+    hr = ToHResult(lt_led_set_frame_repeat(copies));
+}
+
 // Number of frames output with the brightness cut by the limiter, over the
 // uptime.
 signed int LedPixelController::NativeGetPowerLimitedFrames( HRESULT &hr )
