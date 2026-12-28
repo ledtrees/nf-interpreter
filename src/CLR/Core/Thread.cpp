@@ -774,6 +774,22 @@ HRESULT CLR_RT_Thread::ProcessException_EndFinally()
     NANOCLR_NOCLEANUP();
 }
 
+static CLR_PMETADATA GetHandlerSearchIP(const CLR_RT_StackFrame *stack, bool isReturnAddress)
+{
+    if (stack->m_IP == NULL)
+    {
+        return NULL;
+    }
+
+    return isReturnAddress ? stack->m_IP - 1 : stack->m_IP;
+}
+
+static bool IsStaticConstructorFrame(const CLR_RT_StackFrame *stack)
+{
+    return stack->m_call.m_target != NULL &&
+           (stack->m_call.m_target->flags & CLR_RECORD_METHODDEF::MD_StaticConstructor) != 0;
+}
+
 HRESULT CLR_RT_Thread::ProcessException_Phase1()
 {
     NATIVE_PROFILE_CLR_CORE();
@@ -802,6 +818,9 @@ HRESULT CLR_RT_Thread::ProcessException_Phase1()
     {
         stack = CurrentFrame();
     }
+
+    CLR_RT_StackFrame *startFrame = stack;
+    bool calleeIsStaticConstructor = false;
 
     // Search for a willing catch handler.
     while (stack->Caller() != NULL)
@@ -860,7 +879,11 @@ HRESULT CLR_RT_Thread::ProcessException_Phase1()
             }
             else
             {
-                ip = stack->m_IP; // Normal case: use the IP where the exception was thrown.
+                bool isReturnAddress = (stack != startFrame) && !calleeIsStaticConstructor;
+#ifndef NANOCLR_NO_IL_INLINE
+                isReturnAddress |= (tmpInline.m_IP != NULL);
+#endif
+                ip = GetHandlerSearchIP(stack, isReturnAddress);
             }
 
             if (ip) // No IP? Either out of memory during allocation of stack frame or native method.
@@ -1039,6 +1062,7 @@ HRESULT CLR_RT_Thread::ProcessException_Phase1()
         {
 #endif
 
+            calleeIsStaticConstructor = IsStaticConstructorFrame(stack);
             stack = stack->Caller();
         }
     }
@@ -1098,6 +1122,7 @@ HRESULT CLR_RT_Thread::ProcessException_Phase2()
     UnwindStack &us = m_nestedExceptions[m_nestedExceptionsPos - 1];
 
     CLR_RT_StackFrame *iterStack = CurrentFrame();
+    bool ipIsReturnAddress = false;
 
     CLR_RT_ExceptionHandler eh;
 
@@ -1139,7 +1164,7 @@ HRESULT CLR_RT_Thread::ProcessException_Phase2()
                     // recursive functions with filtered handlers.
                     if (FindEhBlock(
                             iterStack,
-                            iterStack->m_IP,
+                            GetHandlerSearchIP(iterStack, ipIsReturnAddress),
                             (us.m_handlerStack == iterStack) ? us.m_handlerBlockStart : NULL,
                             eh,
                             true))
@@ -1328,10 +1353,12 @@ HRESULT CLR_RT_Thread::ProcessException_Phase2()
         if (iterStack->m_inlineFrame)
         {
             iterStack->PopInline();
+            ipIsReturnAddress = true;
         }
         else
 #endif
         {
+            ipIsReturnAddress = !IsStaticConstructorFrame(iterStack);
             iterStack->Pop(); // No finally's for the current ip in this method, pop to the next.
         }
         iterStack = CurrentFrame();
