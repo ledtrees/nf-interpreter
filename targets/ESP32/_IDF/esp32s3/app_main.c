@@ -16,6 +16,7 @@
 
 extern void CLRStartupThread(void const *argument);
 extern void NF_HangWatchdog_Start(void);
+extern void NF_NetWatchdog_Start(void);
 TaskHandle_t ReceiverTask;
 
 void receiver_task(void *pvParameter)
@@ -105,4 +106,7 @@ void app_main()
 
     // LEDTREES: a silent hang becomes a panic with a coredump and a reboot
     NF_HangWatchdog_Start();
+
+    // LEDTREES: a board that runs but receives nothing reconnects or reboots
+    NF_NetWatchdog_Start();
 }
