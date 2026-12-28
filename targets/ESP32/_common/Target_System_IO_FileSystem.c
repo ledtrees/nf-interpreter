@@ -48,6 +48,13 @@ sdmmc_card_t *card;
 // drive letter the card above is mounted under, 0 when it is not mounted
 char cardDriveLetter;
 
+// LEDTREES: called right after the card is mounted, before any file is opened.
+// The interop library overrides it to check the FAT table of the card.
+__attribute__((weak)) void Storage_OnCardMounted(sdmmc_card_t *mountedCard)
+{
+    (void)mountedCard;
+}
+
 //
 //  Unmount SD card ( MMC/SDIO or SPI)
 //
@@ -218,6 +225,8 @@ bool Storage_MountMMC(bool bit1Mode, int driveIndex)
     {
         return false;
     }
+
+    Storage_OnCardMounted(card);
 
     // only stored on success, a failed mount leaves no card to bind the volume to
     cardDriveLetter = INDEX0_DRIVE_LETTER[0] + driveIndex;

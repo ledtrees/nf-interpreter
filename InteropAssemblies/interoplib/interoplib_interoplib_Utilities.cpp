@@ -291,6 +291,34 @@ static int32_t FormatFat(sdmmc_card_t *card)
     return small ? SD_FORMAT_DONE_SMALL : SD_FORMAT_DONE;
 }
 
+// Overrides the weak function of Target_System_IO_FileSystem.c. A single impossible
+// entry in the FAT table makes FatFs refuse every write to the card forever, so the
+// table is checked on every mount: no file is open yet, and the FatFs window holds
+// no table sector.
+extern "C" void Storage_OnCardMounted(sdmmc_card_t *mountedCard)
+{
+    lt_sd_fat_report report;
+    uint32_t started = esp_log_timestamp();
+    int32_t result = lt_sys_sd_repair_fat(mountedCard, &report);
+
+#if !CONFIG_NF_BUILD_RTM
+    esp_rom_printf(
+        "[SD] FAT check: result=%d sectors=%u damaged=%u from copy=%u entries=%u, %u ms\r\n",
+        (int)result,
+        (unsigned)report.sectors,
+        (unsigned)report.damaged,
+        (unsigned)report.fromCopy,
+        (unsigned)report.entries,
+        (unsigned)(esp_log_timestamp() - started));
+#else
+    (void)started;
+#endif
+    if (result != LT_SD_FAT_OK && result != LT_SD_FAT_UNSUPPORTED)
+    {
+        ESP_LOGW("SDCard", "FAT check: result %d, damaged sectors %u", (int)result, (unsigned)report.damaged);
+    }
+}
+
 // Result: the low byte is LT_SD_FS_* (what was found on the card), the second
 // byte is SD_FORMAT_*. Classifying and formatting happen in one session with the
 // card: re-initialising it in between would let a different card state - or a
