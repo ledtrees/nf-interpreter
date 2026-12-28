@@ -291,6 +291,15 @@ static int32_t FormatFat(sdmmc_card_t *card)
     return small ? SD_FORMAT_DONE_SMALL : SD_FORMAT_DONE;
 }
 
+// Result of the last FAT check for the managed code (Utilities.SdFatCheck): the log of
+// the native code is off in the release build. 15 - no card has been mounted.
+static uint32_t s_sdFatCheck = 15;
+
+static uint32_t Saturate(uint32_t value, uint32_t max)
+{
+    return value < max ? value : max;
+}
+
 // Overrides the weak function of Target_System_IO_FileSystem.c. A single impossible
 // entry in the FAT table makes FatFs refuse every write to the card forever, so the
 // table is checked on every mount: no file is open yet, and the FatFs window holds
@@ -313,10 +322,14 @@ extern "C" void Storage_OnCardMounted(sdmmc_card_t *mountedCard)
 #else
     (void)started;
 #endif
-    if (result != LT_SD_FAT_OK && result != LT_SD_FAT_UNSUPPORTED)
-    {
-        ESP_LOGW("SDCard", "FAT check: result %d, damaged sectors %u", (int)result, (unsigned)report.damaged);
-    }
+    s_sdFatCheck = ((uint32_t)result & 0xF) | (Saturate(report.damaged, 0xFF) << 4) |
+                   (Saturate(report.fromCopy, 0xFF) << 12) | (Saturate(report.entries, 0xFFF) << 20);
+}
+
+unsigned int Utilities::NativeGetSdFatCheck( HRESULT &hr )
+{
+    hr = S_OK;
+    return s_sdFatCheck;
 }
 
 // Result: the low byte is LT_SD_FS_* (what was found on the card), the second

@@ -176,3 +176,15 @@ HRESULT Library_interoplib_interoplib_Utilities::NativeSdFormatForeign___STATIC_
     }
     NANOCLR_NOCLEANUP();
 }
+
+HRESULT Library_interoplib_interoplib_Utilities::NativeGetSdFatCheck___STATIC__U4( CLR_RT_StackFrame& stack )
+{
+    NANOCLR_HEADER(); hr = S_OK;
+    {
+
+        unsigned int retValue = Utilities::NativeGetSdFatCheck(  hr );
+        NANOCLR_CHECK_HRESULT( hr );
+        SetResult_UINT32( stack, retValue );
+    }
+    NANOCLR_NOCLEANUP();
+}
