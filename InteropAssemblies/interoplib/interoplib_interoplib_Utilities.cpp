@@ -295,6 +295,10 @@ static int32_t FormatFat(sdmmc_card_t *card)
 // the native code is off in the release build. 15 - no card has been mounted.
 static uint32_t s_sdFatCheck = 15;
 
+// States above LT_SD_FAT_*: the table is sane, but some directories were not.
+#define SD_DIRS_REPAIRED 5 // all of them were repaired
+#define SD_DIRS_DAMAGED 6  // some were left as they are
+
 static uint32_t Saturate(uint32_t value, uint32_t max)
 {
     return value < max ? value : max;
@@ -324,6 +328,36 @@ extern "C" void Storage_OnCardMounted(sdmmc_card_t *mountedCard)
 #endif
     s_sdFatCheck = ((uint32_t)result & 0xF) | (Saturate(report.damaged, 0xFF) << 4) |
                    (Saturate(report.fromCopy, 0xFF) << 12) | (Saturate(report.entries, 0xFFF) << 20);
+
+    if (result != LT_SD_FAT_OK && result != LT_SD_FAT_REPAIRED)
+        return;
+
+    lt_sd_dir_report dirs;
+    started = esp_log_timestamp();
+    int32_t dirsResult = lt_sys_sd_repair_dirs(mountedCard, &dirs);
+
+#if !CONFIG_NF_BUILD_RTM
+    esp_rom_printf(
+        "[SD] directory check: result=%d checked=%u repaired=%u lost=%u failed=%u, %u ms\r\n",
+        (int)dirsResult,
+        (unsigned)dirs.checked,
+        (unsigned)dirs.repaired,
+        (unsigned)dirs.lost,
+        (unsigned)dirs.failed,
+        (unsigned)(esp_log_timestamp() - started));
+#endif
+
+    // the check itself has failed: no memory, the volume is not readable
+    if (dirsResult == LT_SD_FAT_FAILED && dirs.failed == 0)
+        dirs.failed = 1;
+
+    // a repaired table is the bigger news, there is one report per mount
+    uint32_t left = dirs.lost + dirs.failed;
+    if (result == LT_SD_FAT_OK && (dirs.repaired != 0 || left != 0))
+    {
+        s_sdFatCheck = (left != 0 ? SD_DIRS_DAMAGED : SD_DIRS_REPAIRED) | (Saturate(dirs.repaired, 0xFF) << 4) |
+                       (Saturate(dirs.lost, 0xFF) << 12) | (Saturate(dirs.failed, 0xFFF) << 20);
+    }
 }
 
 unsigned int Utilities::NativeGetSdFatCheck( HRESULT &hr )
