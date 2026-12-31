@@ -27,7 +27,13 @@ extern "C" char cardDriveLetter;
 
 extern FileSystemVolume *g_FS_Volumes;
 
-static int32_t RemoveAllFiles(const char *path);
+// Deepest directory tree removed by a recursive delete. Each level takes about 400 bytes of the CLR task stack.
+#define REMOVE_ALL_FILES_MAX_DEPTH 8
+
+// How many times a recursive delete clears a directory that still can't be removed.
+#define REMOVE_ALL_FILES_MAX_PASSES 3
+
+static int32_t RemoveAllFiles(const char *path, int32_t depth);
 static int NormalizePath(const char *root, const char *path, char *buffer, size_t bufferSize);
 
 static const int c_ioBounceBufferSize = 16 * 1024;
@@ -1111,6 +1117,7 @@ HRESULT LITTLEFS_FS_Driver::Delete(const VOLUME_ID *volume, const char *path, bo
     struct stat info;
     char *normalizedPath;
     int32_t result;
+    int32_t passes = 0;
     HRESULT hr = S_OK;
 
     FileSystemVolume *currentVolume = FileSystemVolumeList::FindVolume(volume->volumeId);
@@ -1163,8 +1170,15 @@ remove_entry:
                 goto done;
             }
 
+            if (passes++ == REMOVE_ALL_FILES_MAX_PASSES)
+            {
+                // the content was removed and the directory still can't be: trying again would never end
+                hr = CLR_E_FILE_IO;
+                goto done;
+            }
+
             // recursivelly delete all files and subdirectories
-            result = RemoveAllFiles(normalizedPath);
+            result = RemoveAllFiles(normalizedPath, 1);
             if (result != FR_OK)
             {
                 hr = CLR_E_FILE_IO;
@@ -1186,13 +1200,38 @@ done:
     return hr;
 }
 
-static int32_t RemoveAllFiles(const char *path)
+// A damaged directory can hold entries with garbage names. FatFs ends a path at a control character, so such a path
+// resolves to the directory itself and a recursive delete would enter it again and again.
+static bool IsValidEntryName(const char *name)
+{
+    if (*name == 0)
+    {
+        return false;
+    }
+
+    for (; *name != 0; name++)
+    {
+        if ((unsigned char)*name < ' ' || *name == '/' || *name == '\\')
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+static int32_t RemoveAllFiles(const char *path, int32_t depth)
 {
     DIR *dir;
     struct dirent *entry;
     struct stat info;
     char buffer[FS_MAX_PATH_LENGTH];
     int32_t result = 0;
+
+    if (depth > REMOVE_ALL_FILES_MAX_DEPTH)
+    {
+        return -1;
+    }
 
     // Open the directory
     dir = opendir(path);
@@ -1210,8 +1249,19 @@ static int32_t RemoveAllFiles(const char *path)
             continue;
         }
 
+        if (!IsValidEntryName(entry->d_name))
+        {
+            result = -1;
+            break;
+        }
+
         // Prepare the full path of the current entry
-        snprintf(buffer, FS_MAX_PATH_LENGTH, "%s/%s", path, entry->d_name);
+        if (snprintf(buffer, FS_MAX_PATH_LENGTH, "%s/%s", path, entry->d_name) >= FS_MAX_PATH_LENGTH)
+        {
+            // a truncated path would point to another entry
+            result = -1;
+            break;
+        }
 
         // Get info about the entry
         if (stat(buffer, &info) != 0)
@@ -1224,7 +1274,7 @@ static int32_t RemoveAllFiles(const char *path)
         if (S_ISDIR(info.st_mode))
         {
             // Entry is a directory, recursively remove its contents
-            result = RemoveAllFiles(buffer);
+            result = RemoveAllFiles(buffer, depth + 1);
             if (result != 0)
             {
                 // Failed to remove the contents of the directory
