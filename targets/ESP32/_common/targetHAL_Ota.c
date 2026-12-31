@@ -652,10 +652,12 @@ void NF_Ota_NotifyDeploymentErased(void)
 {
     // a manual deployment supersedes any in-flight OTA update: without this
     // the boot-hook would apply the stale stage over the fresh deployment
-    // (STAGED) or restore 'backup' over it after a few reboots (APPLIED)
+    // (STAGED) or restore 'backup' over it after a few reboots (APPLIED).
+    // ROLLED_BACK describes the previous deployment: left as is, it would be
+    // reported at every start of the new one and keep MAIN from updating its nodes
     StateLoad();
     if (currentState.state == OTA_STATE_STAGED || currentState.state == OTA_STATE_COPYING ||
-        currentState.state == OTA_STATE_APPLIED)
+        currentState.state == OTA_STATE_APPLIED || currentState.state == OTA_STATE_ROLLED_BACK)
     {
         currentState.state = OTA_STATE_IDLE;
         StateStore();
